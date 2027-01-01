@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sine Piano</title>
+<style>
+  :root { --lacquer: #14171c; --brass: #d8b368; --felt: #a3202e; --ivory: #fbf8f0; --next: #2f9e8f; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; overflow: hidden; background: var(--lacquer); }
+  body {
+    display: flex; flex-direction: column; height: 100dvh; color: var(--ivory);
+    font-family: "Gill Sans", "Gill Sans MT", "Trebuchet MS", sans-serif;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  }
+  button, select { font: inherit; color: inherit; }
+  #controls { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px; padding-top: max(12px, env(safe-area-inset-top)); }
+  #controls button, #controls select {
+    min-height: 44px; padding: 0 14px; border: 1px solid #4a505a; border-radius: 4px;
+    background: #20252c; font-size: 16px; cursor: pointer;
+  }
+  #controls button:hover, #controls select:hover { border-color: var(--brass); }
+  #controls button[aria-pressed="true"] { background: var(--brass); border-color: var(--brass); color: #1b1508; }
+  #controls button:disabled { opacity: .45; cursor: default; }
+  #octaves { display: flex; gap: 8px; margin-left: auto; }
+  /* The panel above the keys, where a real piano has its maker's name. */
+  #panel { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 10px; padding: 0 16px; overflow: hidden; }
+  #message { margin: 0; color: var(--brass); font-size: clamp(20px, 4vw, 34px); text-align: center; text-wrap: balance; }
+  #upcoming { display: flex; gap: 8px; min-height: 40px; font-size: 20px; }
+  #upcoming span { min-width: 40px; height: 40px; display: grid; place-items: center; border: 1px solid #4a505a; border-radius: 4px; }
+  #upcoming span:first-child { background: var(--next); border-color: var(--next); color: #fff; }
+  #upcoming:empty { display: none; }
+  #upcoming.typing span { min-width: 58px; height: 74px; align-content: center; gap: 4px; }
+  #upcoming b { font-size: 34px; line-height: 1; }
+  #upcoming i { font-size: 14px; font-style: normal; }
+  #board {
+    position: relative; flex: 0 0 min(58%, 420px); border-top: 7px solid var(--felt); background: #000;
+    overflow: hidden; margin-bottom: env(safe-area-inset-bottom);
+  }
+  #keys { position: absolute; inset: 0; touch-action: none; }
+  /* Air mode: the camera fills the board, and the keys become see-through. */
+  #camera { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+  #camera[hidden] { display: none; }
+  .air #panel { flex: 0 0 auto; padding-bottom: 12px; }
+  .air #board { flex: 1; min-height: 0; }
+  .air .key { font-size: 20px; }
+  .air .key small { display: none; }
+  .air .white { background: rgba(251, 248, 240, .3); border-color: rgba(20, 23, 28, .75); color: #fff; text-shadow: 0 1px 4px #000; }
+  .air .black { height: 42%; background: rgba(11, 12, 14, .72); }
+  .air .key.next { background: rgba(47, 158, 143, .72); }
+  .air .key.aim { box-shadow: inset 0 0 0 4px var(--brass); }
+  .air .key.down { background: rgba(216, 179, 104, .85); }
+  .fingertip {
+    position: absolute; left: -14px; top: -14px; z-index: 2; width: 28px; height: 28px; border-radius: 50%;
+    background: var(--brass); border: 3px solid var(--lacquer); pointer-events: none;
+  }
+  .fingertip.tapping { background: #fff; }
+  .key {
+    position: absolute; top: 0; padding: 0 0 12px; border: 0; cursor: pointer;
+    display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px;
+    font-size: 16px; touch-action: none;
+  }
+  /* The letter to type, drawn like a computer key so it is not mistaken for the note's name. */
+  .key small {
+    min-width: 30px; padding: 5px 0; border-radius: 5px; text-align: center;
+    background: #2c3138; color: #fff; font-size: 19px; line-height: 1; font-weight: 600;
+  }
+  .black small { min-width: 26px; background: var(--ivory); color: #14171c; font-size: 16px; }
+  .key.next small { background: #fff; color: #14171c; }
+  .white { height: 100%; background: linear-gradient(#e9e4d8, var(--ivory) 18%); color: #3a3d42; border: 1px solid #8d8a82; border-top: 0; border-radius: 0 0 6px 6px; }
+  .black { height: 61%; z-index: 1; background: linear-gradient(#2b2e33, #0b0c0e 85%, #34383f 86%); color: #cfd2d6; border-radius: 0 0 4px 4px; box-shadow: 2px 3px 5px rgba(0,0,0,.5); padding-bottom: 44px; }
+  .white.down { background: linear-gradient(#cfc8b8, #e8dfca); box-shadow: inset 0 5px 10px rgba(0,0,0,.3); }
+  .black.down { background: #4a4f58; }
+  .key.next { background: var(--next); color: #fff; }
+  .key.next.down { background: #1f7a6e; }
+  @media (hover: none) { .key small { display: none; } }
+  @media (max-height: 480px) {
+    #controls { padding-block: 8px 0; }
+    #panel { gap: 6px; }
+    #message { font-size: 18px; }
+    #upcoming { min-height: 32px; font-size: 16px; }
+    #upcoming span { height: 32px; min-width: 32px; }
+    #upcoming.typing span { min-width: 44px; height: 42px; gap: 0; }
+    #upcoming b { font-size: 21px; }
+    #upcoming i { font-size: 13px; }
+  }
+  :focus-visible { outline: 3px solid var(--brass); outline-offset: -3px; }
+  #start {
+    position: fixed; inset: 0; z-index: 5; width: 100%; border: 0; cursor: pointer;
+    display: grid; place-content: center; gap: 12px; background: rgba(12, 14, 17, .82);
+  }
+  #start[hidden] { display: none; }
+  #start strong { font-size: clamp(42px, 10vw, 84px); font-weight: 400; line-height: 1; color: var(--brass); }
+  #start span { font-size: 19px; }
+</style>
+</head>
+<body>
+<div id="controls">
+  <select id="song" aria-label="Song to learn"><option value="">Free play</option></select>
+  <button id="listen" disabled>Listen</button>
+  <button id="sustain" aria-pressed="false">Sustain</button>
+  <button id="airButton">Air piano</button>
+  <button id="easy" hidden>Easy tap: on</button>
+  <div id="octaves"><button id="lower">Lower</button><button id="higher">Higher</button></div>
+</div>
+<div id="panel">
+  <p id="message" role="status">Play anything, or pick a song to learn</p>
+  <div id="upcoming" aria-hidden="true"></div>
+</div>
+<div id="board">
+  <video id="camera" muted playsinline hidden></video>
+  <div id="keys" role="group" aria-label="Piano keys"></div>
+</div>
+<button id="start"><strong>Sine Piano</strong><span>Tap to play, sound on</span></button>
+
+<script>
+"use strict";
+
+const $ = id => document.getElementById(id);
+const NOTE_NAMES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
+const isBlack = midi => [1, 3, 6, 8, 10].includes(midi % 12);
+const midiToHz = midi => 440 * 2 ** ((midi - 69) / 12);
+
+// ---------- Songs: note name + octave, then its length in beats ----------
+const SONGS = {
+  "Happy Birthday": "C4 .75 C4 .25 D4 1 C4 1 F4 1 E4 2  C4 .75 C4 .25 D4 1 C4 1 G4 1 F4 2  " +
+    "C4 .75 C4 .25 C5 1 A4 1 F4 1 E4 1 D4 1  A#4 .75 A#4 .25 A4 1 F4 1 G4 1 F4 2",
+  "Twinkle Twinkle": "C4 1 C4 1 G4 1 G4 1 A4 1 A4 1 G4 2  F4 1 F4 1 E4 1 E4 1 D4 1 D4 1 C4 2  " +
+    "G4 1 G4 1 F4 1 F4 1 E4 1 E4 1 D4 2  G4 1 G4 1 F4 1 F4 1 E4 1 E4 1 D4 2  " +
+    "C4 1 C4 1 G4 1 G4 1 A4 1 A4 1 G4 2  F4 1 F4 1 E4 1 E4 1 D4 1 D4 1 C4 2",
+  "Ode to Joy": "E4 1 E4 1 F4 1 G4 1 G4 1 F4 1 E4 1 D4 1 C4 1 C4 1 D4 1 E4 1 E4 1.5 D4 .5 D4 2  " +
+    "E4 1 E4 1 F4 1 G4 1 G4 1 F4 1 E4 1 D4 1 C4 1 C4 1 D4 1 E4 1 D4 1.5 C4 .5 C4 2",
+};
+function readSong(text) {
+  const parts = text.trim().split(/\s+/), notes = [];
+  for (let i = 0; i < parts.length; i += 2) {
+    const [, name, octave] = parts[i].match(/^(\D+)(\d)$/);
+    const midi = NOTE_NAMES.indexOf(name.replace("#", "♯")) + 12 * (Number(octave) + 1);
+    notes.push({ midi, beats: Number(parts[i + 1]) });
+  }
+  return notes;
+}
+
+// ---------- Sound: adding sine waves ----------
+// A piano note is many sine waves at once: the note itself, then twice, three times, four
+// times its frequency and so on. High ones are quieter and die away sooner.
+function pianoNote(midi, sampleRate) {
+  const hz = midiToHz(midi);
+  const ring = Math.min(9, 5 * 2 ** ((60 - midi) / 18));       // low strings ring for longer
+  const out = new Float32Array(Math.floor(sampleRate * Math.min(6, ring * 1.3)));
+  const stiffness = 0.0003 * 2 ** ((midi - 60) / 9);            // stiff wire: overtones run sharp
+  const brightness = 1.15 + Math.max(0, midi - 60) / 40;
+
+  for (let n = 1; n <= 32; n++) {
+    const stretch = Math.sqrt((1 + stiffness * n * n) / (1 + stiffness));
+    const f = hz * n * stretch;
+    if (f > Math.min(12000, sampleRate * 0.45)) break;
+    // The hammer hits an eighth of the way along, so every eighth overtone is missing.
+    const loud = Math.abs(Math.sin(n * Math.PI / 8)) / n ** brightness;
+    const fade = ring / (1 + 0.35 * (n - 1));
+    // Each key strikes strings that are very slightly apart in pitch. One fades quickly
+    // and one slowly, which gives a piano its strong start and long, gently moving tail.
+    addSine(out, f * 0.99985, loud * 0.72, fade * 0.35, sampleRate);
+    addSine(out, f * 1.00015, loud * 0.28, fade, sampleRate);
+  }
+
+  // The soft knock of the hammer.
+  let knock = 0;
+  for (let i = 0; i < sampleRate * 0.03; i++) {
+    knock += 0.12 * (Math.random() * 2 - 1 - knock);
+    out[i] += knock * 0.5 * Math.exp(-i / (sampleRate * 0.006));
+  }
+  let peak = 0;
+  for (const v of out) peak = Math.max(peak, Math.abs(v));
+  const tail = Math.floor(sampleRate * 0.3), rise = sampleRate * 0.002;
+  for (let i = 0; i < out.length; i++) out[i] *= Math.min(1, i / rise, (out.length - i) / tail) / peak;
+  return out;
+}
+
+// Adds one fading sine wave. Each value is worked out from the two before it, which is far
+// quicker than calling Math.sin millions of times. `seconds` is the time to fall by 60 dB.
+function addSine(out, hz, loudness, seconds, sampleRate) {
+  const turn = 2 * Math.PI * hz / sampleRate;
+  const shrink = 10 ** (-3 / (seconds * sampleRate));
+  const a = 2 * shrink * Math.cos(turn), b = shrink * shrink;
+  let before = 0, now = loudness * shrink * Math.sin(turn);
+  const end = Math.min(out.length, Math.floor(seconds * sampleRate * 1.3));
+  for (let i = 1; i < end; i++) {
+    out[i] += now;
+    const next = a * now - b * before;
+    before = now;
+    now = next;
+  }
+}
+
+let audio = null, output = null;
+const noteCache = new Map();
+
+function noteBuffer(midi) {
+  if (!noteCache.has(midi)) {
+    const samples = pianoNote(midi, audio.sampleRate);
+    const buffer = audio.createBuffer(1, samples.length, audio.sampleRate);
+    buffer.copyToChannel(samples, 0);
+    noteCache.set(midi, buffer);
+  }
+  return noteCache.get(midi);
+}
+
+function setUpAudio() {
+  if (navigator.audioSession) navigator.audioSession.type = "playback";   // ignore iPhone mute switch
+  audio = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: "interactive" });
+  output = audio.createGain();
+  output.gain.value = 0.42;
+  const limiter = audio.createDynamicsCompressor();
+  limiter.threshold.value = -12; limiter.ratio.value = 8; limiter.attack.value = 0.003;
+  const length = Math.floor(audio.sampleRate * 1.6);
+  const room = audio.createBuffer(2, length, audio.sampleRate);
+  for (let c = 0; c < 2; c++) {
+    const d = room.getChannelData(c);
+    for (let i = 0; i < length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / length) ** 4;
+  }
+  const reverb = audio.createConvolver(); reverb.buffer = room;
+  const wet = audio.createGain(); wet.gain.value = 0.2;
+  output.connect(limiter);
+  output.connect(reverb).connect(wet).connect(limiter);
+  limiter.connect(audio.destination);
+  prepareNotes();
+}
+
+// Work out the visible notes a few at a time, so the page never freezes.
+let preparing = 0;
+function prepareNotes() {
+  clearTimeout(preparing);
+  if (!audio) return;
+  const missing = [...keyFor.keys()].filter(m => !noteCache.has(m)).sort((a, b) => Math.abs(a - 66) - Math.abs(b - 66));
+  if (!missing.length) return;
+  noteBuffer(missing[0]);
+  preparing = setTimeout(prepareNotes, 0);
+}
+
+// ---------- Pressing and releasing ----------
+const sounding = new Map();                                    // midi -> { source, gain }
+const held = new Map();                                        // finger or key -> midi
+let sustain = false;
+
+function silence(midi, speed) {
+  const voice = sounding.get(midi);
+  if (!voice) return;
+  voice.gain.gain.setTargetAtTime(0, audio.currentTime, speed);
+  voice.source.stop(audio.currentTime + speed * 8);
+  sounding.delete(midi);
+}
+
+function press(who, midi, strength = 0.7) {
+  if (!audio) return;
+  if (audio.state !== "running") audio.resume();
+  release(who);
+  held.set(who, midi);
+  silence(midi, 0.01);                                         // the same string, struck again
+  const source = audio.createBufferSource();
+  source.buffer = noteBuffer(midi);
+  const tone = audio.createBiquadFilter();                     // a harder hit is brighter...
+  tone.type = "lowpass"; tone.frequency.value = 900 + 9000 * strength ** 2;
+  const gain = audio.createGain();                             // ...and louder
+  gain.gain.value = 0.25 + 0.75 * strength;
+  source.connect(tone).connect(gain).connect(output);
+  source.start();
+  const voice = { source, gain };
+  sounding.set(midi, voice);
+  source.onended = () => { gain.disconnect(); if (sounding.get(midi) === voice) sounding.delete(midi); };
+  keyFor.get(midi)?.classList.add("down");
+  if (who !== "listen") checkSong(midi);
+}
+
+function release(who) {
+  const midi = held.get(who);
+  if (midi === undefined) return;
+  held.delete(who);
+  if ([...held.values()].includes(midi)) return;               // another finger still holds it
+  keyFor.get(midi)?.classList.remove("down");
+  if (!sustain) silence(midi, 0.07);                           // the damper falls on the string
+}
+
+function setSustain(on) {
+  sustain = on;
+  $("sustain").setAttribute("aria-pressed", on);
+  if (!on) for (const midi of [...sounding.keys()]) if (![...held.values()].includes(midi)) silence(midi, 0.07);
+}
+
+const releaseAll = () => { for (const who of [...held.keys()]) release(who); };
+
+// ---------- The keys ----------
+const TYPING = "awsedftgyhujkolp;";                            // laid out like a piano, from C
+const letterFor = midi => (TYPING[midi - 60 - shift * 12] || "").toUpperCase();
+const mouse = matchMedia("(hover: hover)");                    // a computer rather than a phone
+const canType = () => mouse.matches && !air.on;
+const keyFor = new Map();
+const air = { on: false, loading: false, stream: null, tracker: null, easy: true, fingers: [], newFrame: false, frameTime: -1, restUntil: 0 };
+let shift = 0, whites = 0;                                     // shift is in octaves
+
+const lowest = () => (whites === 8 ? 60 : 48) + shift * 12;
+const highest = () => lowest() + (whites - 1) / 7 * 12;
+
+function buildKeys() {
+  releaseAll();
+  keyFor.clear();
+  const box = $("keys");
+  box.replaceChildren();
+  const size = 100 / whites;
+  let white = 0;
+  for (let midi = lowest(); midi <= highest(); midi++) {
+    const key = document.createElement("button");
+    const black = isBlack(midi), name = NOTE_NAMES[midi % 12];
+    key.className = "key " + (black ? "black" : "white");
+    key.dataset.midi = midi;
+    key.tabIndex = -1;                                         // typing keys play the piano instead
+    key.setAttribute("aria-label", name + (Math.floor(midi / 12) - 1));
+    key.style.left = (black ? white - 0.31 : white) * size + "%";
+    key.style.width = (black ? 0.62 : 1) * size + "%";
+    const letter = letterFor(midi);
+    if (letter) key.append(Object.assign(document.createElement("small"), { textContent: letter }));
+    if (!black) { key.append(name); white++; }
+    keyFor.set(midi, key);
+    box.append(key);
+  }
+  $("lower").disabled = lowest() <= 24;
+  $("higher").disabled = highest() >= 108;
+  showNext();
+  prepareNotes();
+}
+
+function fitKeys() {
+  const wanted = air.on || innerWidth < 700 ? 8 : innerWidth < 1100 ? 15 : 22;
+  if (wanted === whites) return;
+  whites = wanted;
+  shift = 0;
+  buildKeys();
+}
+
+function changeOctave(by) {
+  if (lowest() + by * 12 < 24 || highest() + by * 12 > 108) return;
+  shift += by;
+  buildKeys();
+}
+
+// The nearer the front edge you touch a key, the louder it plays.
+function touch(e) {
+  const key = document.elementFromPoint(e.clientX, e.clientY)?.closest(".key");
+  if (!key) return release(e.pointerId);
+  const midi = Number(key.dataset.midi);
+  if (held.get(e.pointerId) === midi) return;
+  const box = key.getBoundingClientRect();
+  press(e.pointerId, midi, 0.4 + 0.55 * Math.min(1, Math.max(0, (e.clientY - box.top) / box.height)));
+}
+const touching = new Set();
+$("keys").addEventListener("pointerdown", e => {
+  if (e.button) return;
+  e.preventDefault();
+  stopListening();
+  if (e.target.hasPointerCapture?.(e.pointerId)) e.target.releasePointerCapture(e.pointerId);
+  touching.add(e.pointerId);
+  touch(e);
+});
+addEventListener("pointermove", e => { if (touching.has(e.pointerId)) touch(e); });
+for (const type of ["pointerup", "pointercancel"]) {
+  addEventListener(type, e => { if (touching.delete(e.pointerId)) release(e.pointerId); });
+}
+// Screen readers click without a pointer.
+$("keys").addEventListener("click", e => {
+  const key = e.target.closest(".key");
+  if (e.detail || !key) return;
+  press("click", Number(key.dataset.midi));
+  setTimeout(() => release("click"), 400);
+});
+
+addEventListener("keydown", e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || !$("start").hidden || e.target.tagName === "SELECT") return;
+  if (e.repeat) return;
+  const letter = e.key.toLowerCase(), i = TYPING.indexOf(letter);
+  if (letter === "z") changeOctave(-1);
+  else if (letter === "x") changeOctave(1);
+  else if (i >= 0) { stopListening(); press(e.code, 60 + shift * 12 + i); }
+});
+addEventListener("keyup", e => release(e.code));
+addEventListener("blur", () => { touching.clear(); releaseAll(); });
+
+// ---------- Learning a song ----------
+let song = null, place = 0, timer = 0;
+
+function showNext() {
+  for (const key of keyFor.values()) key.classList.remove("next");
+  $("upcoming").replaceChildren();
+  if (!song || place >= song.length) return;
+  keyFor.get(song[place].midi)?.classList.add("next");
+  const typing = canType();
+  $("upcoming").classList.toggle("typing", typing);
+  for (const { midi } of song.slice(place, place + 6)) {
+    const box = document.createElement("span"), name = NOTE_NAMES[midi % 12];
+    if (typing) {                                              // the letter to type, then the note
+      box.append(Object.assign(document.createElement("b"), { textContent: letterFor(midi) }));
+      box.append(Object.assign(document.createElement("i"), { textContent: "note " + name }));
+    } else box.textContent = name;
+    $("upcoming").append(box);
+  }
+}
+
+function showAdvice() {
+  $("message").textContent = air.on
+    ? !song ? "Point at a key and tap the air" : air.easy ? "Tap the air to play each note" : "Point at the green key and tap the air"
+    : song ? (canType() ? "Type the green letter" : "Press the green key") : "Play anything, or pick a song to learn";
+}
+
+function chooseSong(name) {
+  stopListening();
+  song = name ? readSong(SONGS[name]) : null;
+  place = 0;
+  $("listen").disabled = !song;
+  showAdvice();
+  if (shift) { shift = 0; buildKeys(); } else showNext();
+}
+
+function checkSong(midi) {
+  if (!song) return;
+  if (place >= song.length) place = 0;                         // finished: start again
+  if (midi !== song[place].midi) return showNext();            // a wrong key does no harm
+  place++;
+  const left = song.length - place;
+  $("message").textContent = left ? `${left} ${left === 1 ? "note" : "notes"} to go` : `You played ${$("song").value}!`;
+  if (!left) air.restUntil = performance.now() + 2500;         // do not restart by accident
+  showNext();
+}
+
+function listen() {
+  if (timer) return stopListening();
+  if (shift) { shift = 0; buildKeys(); }
+  place = 0;
+  $("listen").textContent = "Stop";
+  $("message").textContent = "Listen, then try it yourself";
+  const step = () => {
+    release("listen");
+    if (place >= song.length) return stopListening();
+    const { midi, beats } = song[place];
+    showNext();
+    press("listen", midi);
+    place++;
+    timer = setTimeout(() => {                                 // a tiny gap separates repeated notes
+      release("listen");
+      timer = setTimeout(step, 50);
+    }, beats * 540 - 50);
+  };
+  step();
+}
+
+function stopListening() {
+  if (!timer) return;
+  clearTimeout(timer);
+  timer = 0;
+  release("listen");
+  place = 0;
+  $("listen").textContent = "Listen";
+  showAdvice();
+  showNext();
+}
+
+// ---------- Air piano ----------
+// The camera finds your hands, and a quick dip of an index finger is a tap. Hand tracking
+// runs on this device: the video is never uploaded or saved.
+const TRACKER = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0";
+const HAND_MODEL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+const camera = $("camera");
+
+async function loadTracker() {
+  const { FilesetResolver, HandLandmarker } = await import(TRACKER + "/vision_bundle.mjs");
+  const files = await FilesetResolver.forVisionTasks(TRACKER + "/wasm");
+  const create = delegate => HandLandmarker.createFromOptions(files, {
+    baseOptions: { modelAssetPath: HAND_MODEL, delegate }, runningMode: "VIDEO", numHands: 2,
+  });
+  return create("GPU").catch(() => create("CPU"));
+}
+
+function cameraProblem(error) {
+  if (error.name === "NotAllowedError") return "Camera access is blocked. Allow it for this page in your browser, then try again.";
+  if (error.name === "NotFoundError") return "No camera found. Connect one, then try again.";
+  if (error.name === "NotReadableError") return "The camera is in use by another app. Close that app, then try again.";
+  return "Hand tracking couldn't load. Check your internet connection, then try again.";
+}
+
+async function startAir() {
+  if (air.loading) return;
+  if (!navigator.mediaDevices?.getUserMedia) {
+    $("message").textContent = "The camera only works when this page is opened from https or localhost.";
+    return;
+  }
+  air.loading = $("airButton").disabled = true;
+  $("airButton").textContent = "Starting…";
+  let problem = null;
+  try {
+    air.stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 60 } },
+    });
+    air.tracker ??= await loadTracker();
+    camera.srcObject = air.stream;
+    await camera.play();
+    air.stream.getVideoTracks()[0].addEventListener("ended", stopAir);
+    Object.assign(air, { on: true, newFrame: true, frameTime: -1, restUntil: 0 });
+    watchFrames();
+    requestAnimationFrame(airLoop);
+  } catch (error) {
+    console.error(error);
+    problem = cameraProblem(error);
+  }
+  air.loading = $("airButton").disabled = false;
+  if (problem) stopAir(); else showAirMode();
+  if (problem) $("message").textContent = problem;
+}
+
+function stopAir() {
+  air.stream?.getTracks().forEach(track => track.stop());
+  camera.srcObject = air.stream = null;
+  air.on = false;
+  for (const finger of air.fingers) dropFinger(finger);
+  air.fingers = [];
+  showAirMode();
+}
+
+function showAirMode() {
+  document.body.classList.toggle("air", air.on);
+  camera.hidden = $("easy").hidden = !air.on;
+  $("airButton").textContent = air.on ? "Stop camera" : "Air piano";
+  fitKeys();
+  showNext();
+  showAdvice();
+}
+
+function watchFrames() {
+  const stream = air.stream;
+  const next = () => {
+    if (air.stream !== stream) return;
+    air.newFrame = true;
+    camera.requestVideoFrameCallback(next);
+  };
+  camera.requestVideoFrameCallback?.(next);
+}
+
+function airLoop(now) {
+  if (!air.on) return;
+  requestAnimationFrame(airLoop);
+  if (camera.readyState < 2) return;
+  if (camera.requestVideoFrameCallback) {                      // look at each picture only once
+    if (!air.newFrame) return;
+    air.newFrame = false;
+  } else {
+    if (camera.currentTime === air.frameTime) return;
+    air.frameTime = camera.currentTime;
+  }
+  followHands(air.tracker.detectForVideo(camera, now).landmarks.map(points => points.map(toBoard)), now);
+}
+
+// The picture fills the board and is mirrored, so camera positions need converting.
+function toBoard(point) {
+  const { clientWidth: w, clientHeight: h } = $("board");
+  const scale = Math.max(w / camera.videoWidth, h / camera.videoHeight);
+  return { x: w / 2 + (0.5 - point.x) * camera.videoWidth * scale, y: h / 2 + (point.y - 0.5) * camera.videoHeight * scale };
+}
+
+const apart = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+// Match each hand to the finger it was in the last picture, so two hands never swap notes.
+function followHands(hands, now) {
+  if (hands.length === 2 && apart(hands[0][9], hands[1][9]) < apart(hands[0][0], hands[0][9]) * 0.3) hands = [hands[0]];
+  for (const finger of air.fingers) finger.seen = false;
+  const pairs = hands.flatMap(hand => air.fingers.map(finger => ({ hand, finger, gap: apart(hand[8], finger) })));
+  pairs.sort((a, b) => a.gap - b.gap);
+  const matched = new Set();
+  for (const { hand, finger, gap } of pairs) {
+    if (finger.seen || matched.has(hand) || gap > apart(hand[0], hand[9]) * 2) continue;
+    finger.seen = true;
+    matched.add(hand);
+    followFinger(finger, hand, now);
+  }
+  for (const hand of hands) {
+    if (matched.has(hand)) continue;
+    const dot = Object.assign(document.createElement("div"), { className: "fingertip" });
+    $("board").append(dot);
+    const finger = { who: Symbol("finger"), seen: true, path: [], ready: true, lowest: 0, dot };
+    air.fingers.push(finger);
+    followFinger(finger, hand, now);
+  }
+  air.fingers = air.fingers.filter(finger => {
+    if (finger.seen || now - finger.t < 250) return true;      // forgive a brief loss
+    dropFinger(finger);
+    return false;
+  });
+  for (const key of keyFor.values()) key.classList.remove("aim");
+  if (!(air.easy && song)) for (const finger of air.fingers) keyFor.get(finger.aim)?.classList.add("aim");
+}
+
+function dropFinger(finger) {
+  release(finger.who);
+  finger.dot.remove();
+}
+
+// A tap is a quick dip of the fingertip by a third of a hand length. The note lasts until
+// the finger lifts. Measuring in hand lengths makes distance from the camera unimportant.
+function followFinger(finger, hand, now) {
+  const { x, y } = hand[8], size = Math.max(20, apart(hand[0], hand[9]));
+  Object.assign(finger, { x, y, t: now });
+  finger.dot.style.transform = `translate(${x}px, ${y}px)`;
+  if (!finger.ready) {
+    finger.lowest = Math.max(finger.lowest, y);
+    if (y > finger.lowest - size * 0.15) return;               // still pressed
+    finger.ready = true;
+    finger.path = [];
+    finger.dot.classList.remove("tapping");
+    release(finger.who);
+  }
+  finger.path = finger.path.filter(p => now - p.t < 250);
+  finger.path.push({ x, y, t: now });
+  const top = finger.path.reduce((a, b) => b.y <= a.y ? b : a);
+  finger.aim = keyAt(top);                                     // where you aimed, before the dip
+  const dip = y - top.y;
+  if (dip < size * 0.33 || dip < Math.abs(x - top.x) * 1.2) return;   // too small, or sideways
+  finger.ready = false;
+  finger.lowest = y;
+  if (timer || now < air.restUntil) return;
+  const midi = song && air.easy ? song[place % song.length].midi : finger.aim;
+  if (midi === undefined) return;
+  finger.dot.classList.add("tapping");
+  const speed = dip / size / Math.max(16, now - top.t) * 1000;
+  press(finger.who, midi, 0.5 + 0.45 * Math.min(1, speed / 8));
+}
+
+function keyAt({ x, y }) {
+  const { clientWidth: w, clientHeight: h } = $("board");
+  let found;
+  for (const [midi, key] of keyFor) {
+    const left = key.offsetLeft, black = isBlack(midi);
+    if (x < left || x >= left + key.offsetWidth || y < 0 || y > h || x > w) continue;
+    if (black && y > key.offsetHeight) continue;
+    if (found === undefined || black) found = midi;
+  }
+  return found;
+}
+
+$("airButton").addEventListener("click", () => air.on ? stopAir() : startAir());
+$("easy").addEventListener("click", () => {
+  air.easy = !air.easy;
+  $("easy").textContent = `Easy tap: ${air.easy ? "on" : "off"}`;
+  showAdvice();
+});
+
+// ---------- Start ----------
+for (const name of Object.keys(SONGS)) $("song").append(new Option(name, name));
+$("song").addEventListener("change", e => { chooseSong(e.target.value); e.target.blur(); });
+$("listen").addEventListener("click", listen);
+$("sustain").addEventListener("click", () => setSustain(!sustain));
+$("lower").addEventListener("click", () => changeOctave(-1));
+$("higher").addEventListener("click", () => changeOctave(1));
+$("start").addEventListener("click", async () => {
+  $("start").hidden = true;
+  if (!audio) setUpAudio();
+  await audio.resume();
+});
+addEventListener("resize", fitKeys);
+mouse.addEventListener("change", () => { showNext(); showAdvice(); });
+fitKeys();
+</script>
+</body>
+</html>
