@@ -63,14 +63,20 @@ Happy Birthday, letter by letter:
 | Play by mouse or touch | Press a key, or slide across them. Nearer the front edge is louder |
 | Keep notes ringing | **Sustain** |
 
+### Show my face
+
+Press **Show my face** to put your camera picture above the keys, so people watching can see who is
+playing. It does no hand tracking, and you play by typing, mouse or touch as usual.
+
 ### Air piano
 
-Press **Air piano**, allow the camera, and hold one hand where the camera can see all of it. Point
-your index finger, dip it quickly as if pressing a doorbell, then lift it.
+Press **Air piano**, allow the camera, and hold one hand where the camera can see all of it. A bar
+crosses the middle of the picture. Keep your index finger above it, dip below it to play, then lift
+back above it before the next note. A label on the bar says what it is waiting for.
 
 - **Easy tap on:** in a song, every tap plays the next correct note, wherever you point. You only keep the rhythm. Keep your other hand out of view, because its taps count too.
-- **Easy tap off, or free play:** the tap plays the key you point at, which gets an orange outline. Black keys are in the upper part of the picture.
-- **Hold a note** by keeping your finger down.
+- **Easy tap off, or free play:** the tap plays the key your finger is over as it crosses the bar. That key gets an orange outline beforehand. Black keys end at the bar, so move left or right to choose between black and white.
+- **Hold a note** by keeping your finger below the bar.
 
 It follows one index finger per hand. Air mode is experimental, and works best in good light.
 
@@ -92,13 +98,13 @@ It follows one index finger per hand. Air mode is experimental, and works best i
 turns mellow. Each wave is really a pair, very slightly apart in pitch. One fades quickly and one
 slowly, which gives a strong start and a long tail.
 
-**Air piano.** MediaPipe finds 21 points on each hand in every camera frame. If an index fingertip
-drops by a third of a hand length within a quarter of a second, that is a tap. Trembling, slow and
-sideways movements are ignored.
+**Air piano.** MediaPipe finds 21 points on each hand in every camera frame. When an index
+fingertip crosses below the bar, that is a tap. It must rise clearly above the bar before it can
+play again, so a shaky finger plays only once.
 
 ## Privacy
 
-Hand tracking runs on your own device. The video is never uploaded or saved. Air mode does
+Your camera picture stays on your own device, and so does the hand tracking. The video is never uploaded or saved, and the microphone is never used. Air mode does
 need internet, to download the MediaPipe library and Google's hand model.
 
 ## Put it online

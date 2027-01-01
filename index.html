@@ -38,6 +38,16 @@
     overflow: hidden; margin-bottom: env(safe-area-inset-bottom);
   }
   #keys { position: absolute; inset: 0; touch-action: none; }
+  /* Show my face: the player's picture sits above the keys, which stay solid. */
+  #words { display: flex; flex-direction: column; align-items: center; gap: inherit; min-width: 0; }
+  #face { min-height: 0; max-width: 100%; border: 2px solid var(--brass); border-radius: 6px; transform: scaleX(-1); }
+  #face[hidden] { display: none; }
+  .face #panel { padding-block: 4px 12px; }
+  .face #board { flex-basis: min(45%, 320px); }
+  @media (min-aspect-ratio: 1/1) {
+    .face #panel { flex-direction: row; gap: 28px; }
+    #face { height: 100%; max-width: 60%; object-fit: cover; }
+  }
   /* Air mode: the camera fills the board, and the keys become see-through. */
   #camera { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
   #camera[hidden] { display: none; }
@@ -46,10 +56,18 @@
   .air .key { font-size: 20px; }
   .air .key small { display: none; }
   .air .white { background: rgba(251, 248, 240, .3); border-color: rgba(20, 23, 28, .75); color: #fff; text-shadow: 0 1px 4px #000; }
-  .air .black { height: 42%; background: rgba(11, 12, 14, .72); }
+  .air .black { height: 50%; background: rgba(11, 12, 14, .72); }
   .air .key.next { background: rgba(47, 158, 143, .72); }
   .air .key.aim { box-shadow: inset 0 0 0 4px var(--brass); }
   .air .key.down { background: rgba(216, 179, 104, .85); }
+  #line { position: absolute; left: 0; right: 0; top: 50%; z-index: 2; height: 8px; margin-top: -4px; background: var(--brass); box-shadow: 0 0 0 2px var(--lacquer); pointer-events: none; }
+  #line[hidden] { display: none; }
+  #line span {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 6px 16px; border-radius: 4px;
+    background: inherit; box-shadow: inherit; color: #1b1508; font-size: 18px; white-space: nowrap;
+  }
+  #line.ready { background: #5cc4b4; }
+  #line.playing { background: #fff; }
   .fingertip {
     position: absolute; left: -14px; top: -14px; z-index: 2; width: 28px; height: 28px; border-radius: 50%;
     background: var(--brass); border: 3px solid var(--lacquer); pointer-events: none;
@@ -99,17 +117,22 @@
   <select id="song" aria-label="Song to learn"><option value="">Free play</option></select>
   <button id="listen" disabled>Listen</button>
   <button id="sustain" aria-pressed="false">Sustain</button>
+  <button id="faceButton">Show my face</button>
   <button id="airButton">Air piano</button>
   <button id="easy" hidden>Easy tap: on</button>
   <div id="octaves"><button id="lower">Lower</button><button id="higher">Higher</button></div>
 </div>
 <div id="panel">
-  <p id="message" role="status">Play anything, or pick a song to learn</p>
-  <div id="upcoming" aria-hidden="true"></div>
+  <video id="face" muted playsinline hidden></video>
+  <div id="words">
+    <p id="message" role="status">Play anything, or pick a song to learn</p>
+    <div id="upcoming" aria-hidden="true"></div>
+  </div>
 </div>
 <div id="board">
   <video id="camera" muted playsinline hidden></video>
   <div id="keys" role="group" aria-label="Piano keys"></div>
+  <div id="line" hidden><span></span></div>
 </div>
 <button id="start"><strong>Sine Piano</strong><span>Tap to play, sound on</span></button>
 
@@ -306,7 +329,7 @@ function buildKeys() {
   keyFor.clear();
   const box = $("keys");
   box.replaceChildren();
-  const size = 100 / whites;
+  const size = 100 / whites, half = air.on ? 0.2 : 0.31;       // half a black key's width, slimmer in air mode
   let white = 0;
   for (let midi = lowest(); midi <= highest(); midi++) {
     const key = document.createElement("button");
@@ -315,8 +338,8 @@ function buildKeys() {
     key.dataset.midi = midi;
     key.tabIndex = -1;                                         // typing keys play the piano instead
     key.setAttribute("aria-label", name + (Math.floor(midi / 12) - 1));
-    key.style.left = (black ? white - 0.31 : white) * size + "%";
-    key.style.width = (black ? 0.62 : 1) * size + "%";
+    key.style.left = (black ? white - half : white) * size + "%";
+    key.style.width = (black ? half * 2 : 1) * size + "%";
     const letter = letterFor(midi);
     if (letter) key.append(Object.assign(document.createElement("small"), { textContent: letter }));
     if (!black) { key.append(name); white++; }
@@ -406,7 +429,7 @@ function showNext() {
 
 function showAdvice() {
   $("message").textContent = air.on
-    ? !song ? "Point at a key and tap the air" : air.easy ? "Tap the air to play each note" : "Point at the green key and tap the air"
+    ? !song ? "Hold a finger over a key, then dip below the line" : air.easy ? "Dip a finger below the line to play each note" : "Dip a finger below the line on the green key"
     : song ? (canType() ? "Type the green letter" : "Press the green key") : "Play anything, or pick a song to learn";
 }
 
@@ -463,7 +486,7 @@ function stopListening() {
 }
 
 // ---------- Air piano ----------
-// The camera finds your hands, and a quick dip of an index finger is a tap. Hand tracking
+// The camera finds your hands, and an index finger dipping below the line is a tap. Hand tracking
 // runs on this device: the video is never uploaded or saved.
 const TRACKER = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0";
 const HAND_MODEL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
@@ -485,13 +508,16 @@ function cameraProblem(error) {
   return "Hand tracking couldn't load. Check your internet connection, then try again.";
 }
 
+function hasCamera() {
+  if (navigator.mediaDevices?.getUserMedia) return true;
+  $("message").textContent = "The camera only works when this page is opened from https or localhost.";
+  return false;
+}
+
 async function startAir() {
-  if (air.loading) return;
-  if (!navigator.mediaDevices?.getUserMedia) {
-    $("message").textContent = "The camera only works when this page is opened from https or localhost.";
-    return;
-  }
-  air.loading = $("airButton").disabled = true;
+  if (air.loading || !hasCamera()) return;
+  hideFace();                                                  // air mode shows you already
+  air.loading = $("airButton").disabled = $("faceButton").disabled = true;
   $("airButton").textContent = "Starting…";
   let problem = null;
   try {
@@ -509,7 +535,7 @@ async function startAir() {
     console.error(error);
     problem = cameraProblem(error);
   }
-  air.loading = $("airButton").disabled = false;
+  air.loading = $("airButton").disabled = $("faceButton").disabled = false;
   if (problem) stopAir(); else showAirMode();
   if (problem) $("message").textContent = problem;
 }
@@ -525,8 +551,9 @@ function stopAir() {
 
 function showAirMode() {
   document.body.classList.toggle("air", air.on);
-  camera.hidden = $("easy").hidden = !air.on;
+  camera.hidden = $("line").hidden = $("easy").hidden = !air.on;
   $("airButton").textContent = air.on ? "Stop camera" : "Air piano";
+  whites = 0;                                                  // makes fitKeys build the keys again
   fitKeys();
   showNext();
   showAdvice();
@@ -582,7 +609,7 @@ function followHands(hands, now) {
     if (matched.has(hand)) continue;
     const dot = Object.assign(document.createElement("div"), { className: "fingertip" });
     $("board").append(dot);
-    const finger = { who: Symbol("finger"), seen: true, path: [], ready: true, lowest: 0, dot };
+    const finger = { who: Symbol("finger"), seen: true, down: true, dot };
     air.fingers.push(finger);
     followFinger(finger, hand, now);
   }
@@ -593,6 +620,17 @@ function followHands(hands, now) {
   });
   for (const key of keyFor.values()) key.classList.remove("aim");
   if (!(air.easy && song)) for (const finger of air.fingers) keyFor.get(finger.aim)?.classList.add("aim");
+  showState();
+}
+
+// The bar always says what it is waiting for, so silence is never a mystery.
+function showState() {
+  const playing = air.fingers.filter(finger => held.has(finger.who)).map(finger => NOTE_NAMES[held.get(finger.who) % 12]);
+  const ready = air.fingers.some(finger => !finger.down);
+  $("line").className = playing.length ? "playing" : ready ? "ready" : "";
+  $("line").firstChild.textContent = playing.length ? "Playing " + playing.join(" and ")
+    : ready ? "Ready: dip below this bar"
+    : air.fingers.length ? "Lift your finger above this bar" : "Show your hand to the camera";
 }
 
 function dropFinger(finger) {
@@ -600,44 +638,39 @@ function dropFinger(finger) {
   finger.dot.remove();
 }
 
-// A tap is a quick dip of the fingertip by a third of a hand length. The note lasts until
-// the finger lifts. Measuring in hand lengths makes distance from the camera unimportant.
+// Crossing below the line plays a note, which lasts until the finger is back above it. A new
+// finger counts as down, so a hand that first appears below the line stays silent.
 function followFinger(finger, hand, now) {
   const { x, y } = hand[8], size = Math.max(20, apart(hand[0], hand[9]));
+  const before = { x: finger.x, y: finger.y, t: finger.t }, line = $("board").clientHeight / 2;
   Object.assign(finger, { x, y, t: now });
   finger.dot.style.transform = `translate(${x}px, ${y}px)`;
-  if (!finger.ready) {
-    finger.lowest = Math.max(finger.lowest, y);
-    if (y > finger.lowest - size * 0.15) return;               // still pressed
-    finger.ready = true;
-    finger.path = [];
+  if (finger.down) {
+    if (y > line - size * 0.1) return;                         // not clearly above the line yet
+    finger.down = false;
     finger.dot.classList.remove("tapping");
     release(finger.who);
   }
-  finger.path = finger.path.filter(p => now - p.t < 250);
-  finger.path.push({ x, y, t: now });
-  const top = finger.path.reduce((a, b) => b.y <= a.y ? b : a);
-  finger.aim = keyAt(top);                                     // where you aimed, before the dip
-  const dip = y - top.y;
-  if (dip < size * 0.33 || dip < Math.abs(x - top.x) * 1.2) return;   // too small, or sideways
-  finger.ready = false;
-  finger.lowest = y;
+  finger.aim = keyAt(x);
+  if (y < line) return;
+  finger.down = true;
   if (timer || now < air.restUntil) return;
+  const part = (line - before.y) / (y - before.y);             // where it crossed, between two pictures
+  finger.aim = keyAt(before.x + (x - before.x) * part);
   const midi = song && air.easy ? song[place % song.length].midi : finger.aim;
   if (midi === undefined) return;
   finger.dot.classList.add("tapping");
-  const speed = dip / size / Math.max(16, now - top.t) * 1000;
+  const speed = (y - before.y) / size / Math.max(16, now - before.t) * 1000;
   press(finger.who, midi, 0.5 + 0.45 * Math.min(1, speed / 8));
 }
 
-function keyAt({ x, y }) {
-  const { clientWidth: w, clientHeight: h } = $("board");
+// The key under a finger. Black keys reach down to the line, so left and right decide it.
+function keyAt(x) {
   let found;
   for (const [midi, key] of keyFor) {
-    const left = key.offsetLeft, black = isBlack(midi);
-    if (x < left || x >= left + key.offsetWidth || y < 0 || y > h || x > w) continue;
-    if (black && y > key.offsetHeight) continue;
-    if (found === undefined || black) found = midi;
+    const left = key.offsetLeft;
+    if (x < left || x >= left + key.offsetWidth) continue;
+    if (found === undefined || isBlack(midi)) found = midi;
   }
   return found;
 }
@@ -648,6 +681,41 @@ $("easy").addEventListener("click", () => {
   $("easy").textContent = `Easy tap: ${air.easy ? "on" : "off"}`;
   showAdvice();
 });
+
+// ---------- Show my face ----------
+// Only a picture of the player, for people watching. No hand tracking, and nothing is sent or saved.
+const face = $("face");
+
+async function showFace() {
+  if (!hasCamera()) return;
+  if (air.on) stopAir();
+  $("faceButton").disabled = $("airButton").disabled = true;
+  try {
+    face.srcObject = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
+    });
+    face.srcObject.getVideoTracks()[0].addEventListener("ended", hideFace);
+    await face.play();
+    face.hidden = false;
+    document.body.classList.add("face");
+    $("faceButton").textContent = "Hide my face";
+  } catch (error) {
+    console.error(error);
+    hideFace();
+    $("message").textContent = error.name.startsWith("Not") ? cameraProblem(error) : "The camera couldn't start. Please try again.";
+  }
+  $("faceButton").disabled = $("airButton").disabled = false;
+}
+
+function hideFace() {
+  face.srcObject?.getTracks().forEach(track => track.stop());
+  face.srcObject = null;
+  face.hidden = true;
+  document.body.classList.remove("face");
+  $("faceButton").textContent = "Show my face";
+}
+
+$("faceButton").addEventListener("click", () => face.srcObject ? hideFace() : showFace());
 
 // ---------- Start ----------
 for (const name of Object.keys(SONGS)) $("song").append(new Option(name, name));

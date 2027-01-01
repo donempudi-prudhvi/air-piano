@@ -192,7 +192,7 @@ document.getElementById("camera").onclick = async () => {
     const hand = points.map(onStage);
     dot.style.left = hand[8].x + "px";
     dot.style.top = hand[8].y + "px";
-    useHand(hand, now);
+    useHand(hand);
   });
 };
 ```
@@ -200,39 +200,34 @@ document.getElementById("camera").onclick = async () => {
 **Test it:** press Camera and allow it. An orange dot should follow your index fingertip. The first
 time takes a few seconds, while the library and model download.
 
-MediaPipe gives 21 points per hand, with x and y from 0 to 1. The ones used next are the wrist (0),
-the index fingertip (8) and the middle finger's knuckle (9).
+MediaPipe gives 21 points per hand, with x and y from 0 to 1. The one used next is the index
+fingertip (8).
 
 ## Step 6: Tap the air
 
 ```js
-let path = [], ready = true, lowest = 0;
+const line = document.createElement("div");
+line.style.cssText = "position: absolute; left: 0; top: 198px; width: 100%; height: 4px; background: orange; z-index: 2; pointer-events: none";
+stage.append(line);
 
-useHand = (hand, now) => {
+let down = true;                                         // silent until the finger is first above the line
+
+useHand = hand => {
   const y = hand[8].y;
-  const size = Math.hypot(hand[0].x - hand[9].x, hand[0].y - hand[9].y);
-  if (!ready) {                                          // wait until the finger is lifted
-    lowest = Math.max(lowest, y);
-    if (y > lowest - size * 0.15) return;
-    ready = true;
-    path = [];
-  }
-  path = path.filter(p => now - p.t < 250);              // remember the last quarter of a second
-  path.push({ y, t: now });
-  const highest = Math.min(...path.map(p => p.y));
-  if (y - highest > size * 0.33) {                       // a quick dip: that is a tap
-    ready = false;
-    lowest = y;
+  if (down) {
+    if (y < 180) down = false;                           // lifted clearly above the line
+  } else if (y > 200) {                                  // crossed below it: that is a tap
+    down = true;
     press(SONG[place]);                                  // always the next correct note
   }
 };
 ```
 
-**Test it:** press Start, then Camera. Dip your finger quickly, lift it, and repeat. Each tap plays
-the next note of Happy Birthday.
+**Test it:** press Start, then Camera. Hold your finger above the orange line, dip below it, lift it,
+and repeat. Each dip plays the next note of Happy Birthday.
 
-- Distances are measured in hand lengths, so it works near to or far from the camera.
-- After a tap, the finger must lift before it can tap again. Without that, one dip could play several notes.
+- The stage is 400 pixels tall, so the line is at 200, halfway down.
+- After a tap, the finger must rise above 180, not just 200. Without that gap, a shaky finger near the line would play several notes.
 
 You have built an air piano.
 
