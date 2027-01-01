@@ -594,13 +594,13 @@ const apart = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 // Match each hand to the finger it was in the last picture, so two hands never swap notes.
 function followHands(hands, now) {
-  if (hands.length === 2 && apart(hands[0][9], hands[1][9]) < apart(hands[0][0], hands[0][9]) * 0.3) hands = [hands[0]];
+  if (hands.length === 2 && apart(hands[0][9], hands[1][9]) < apart(hands[0][0], hands[0][9]) * 0.9) hands = [hands[1]];
+  const pairs = hands.flatMap(hand => air.fingers.map(finger => ({ hand, finger, gap: apart(hand[8], finger), lost: !finger.seen })));
+  pairs.sort((a, b) => a.lost - b.lost || a.gap - b.gap);      // fingers in the last picture choose first
   for (const finger of air.fingers) finger.seen = false;
-  const pairs = hands.flatMap(hand => air.fingers.map(finger => ({ hand, finger, gap: apart(hand[8], finger) })));
-  pairs.sort((a, b) => a.gap - b.gap);
   const matched = new Set();
   for (const { hand, finger, gap } of pairs) {
-    if (finger.seen || matched.has(hand) || gap > apart(hand[0], hand[9]) * 2) continue;
+    if (finger.seen || matched.has(hand) || gap > apart(hand[0], hand[9]) * 5) continue;
     finger.seen = true;
     matched.add(hand);
     followFinger(finger, hand, now);
@@ -614,7 +614,7 @@ function followHands(hands, now) {
     followFinger(finger, hand, now);
   }
   air.fingers = air.fingers.filter(finger => {
-    if (finger.seen || now - finger.t < 250) return true;      // forgive a brief loss
+    if (finger.seen || now - finger.t < 400) return true;      // fast hands blur and vanish briefly
     dropFinger(finger);
     return false;
   });

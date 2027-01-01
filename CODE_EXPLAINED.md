@@ -311,14 +311,14 @@ It is the same kind of step as in the Fibonacci sequence: remember two values, a
 | 586–591 | `toBoard` converts a camera position (0 to 1) into a place on the board. `0.5 - point.x` mirrors it. |
 | 593 | `apart` is the distance between two points. |
 | 595–596 | `followHands` gets the hands in this picture. |
-| 597 | If two hands are almost on top of each other, they are one hand found twice. Keeps one. |
-| 598 | Marks every known finger as not seen yet. |
-| 599–600 | Measures the distance from every hand to every known finger, nearest first. |
-| 601–603 | Takes the nearest pairs. Skips any already matched, or too far apart to be the same finger. |
+| 597 | If two hands are almost on top of each other, they are one hand found twice, which happens when it moves fast. Keeps the newer one. |
+| 598–599 | Measures the distance from every hand to every known finger. Fingers seen in the last picture choose first, then the nearest. |
+| 600 | Marks every finger as not seen yet. |
+| 601–603 | Takes the nearest pairs. Skips any already matched, or too far apart to be the same finger. The limit is generous, because a fast dip covers a lot of ground between two pictures. |
 | 604–607 | Updates the matched finger. |
 | 608–609 | Any hand left over is new. |
 | 610–615 | Gives it a dot and a memory of its own. `Symbol` creates a unique name, so two fingers can hold different notes. |
-| 616–617 | A finger that vanishes for under a quarter of a second is kept, since tracking often blinks. |
+| 616–617 | A finger that vanishes for under 0.4 seconds is kept, since a fast hand blurs and tracking loses it for a moment. |
 | 618–620 | After that, it is dropped and its note stops. |
 | 621–634 | Outlines the key each finger points at, unless easy tap is choosing the notes. |
 | 623–624 | Updates the label on the bar. |
